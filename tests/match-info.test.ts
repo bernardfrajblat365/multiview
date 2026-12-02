@@ -964,10 +964,13 @@ test('formatStatValue: decimal com vírgula; porcentagem e frações como vêm',
 test('parseOdds: 1X2 da legenda pelos nomes "1"/"X"/"2", com a seta; sem empate no basquete; reverseMoneyline', () => {
   const odds = parseOdds(LINES, ODDS_GAME, 'São Paulo', 'Corinthians')
   assert.deepEqual(odds?.moneyline, { home: { rate: 3.76, trend: 'up' }, draw: { rate: 1.73, trend: 'down' }, away: { rate: 4.77, trend: null } })
+  assert.deepEqual(odds?.total, { line: '1,5', under: { rate: 1.14, trend: 'up' }, over: { rate: 6, trend: 'down' } })
   assert.deepEqual(reverseMoneyline(odds!.moneyline!), { home: { rate: 4.77, trend: null }, draw: { rate: 1.73, trend: 'down' }, away: { rate: 3.76, trend: 'up' } })
   const basket = parseOdds({ lines: [line(33, 'Vencedor', [['1', 1.28, 2], ['2', 3.28, 2]])] }, ODDS_GAME, 'A', 'B')
   assert.deepEqual(basket?.moneyline, { home: { rate: 1.28, trend: null }, draw: null, away: { rate: 3.28, trend: null } })
-  // Resultado já decidido: os outros mercados seguem, mas a legenda fica sem odds.
+  assert.equal(basket?.total, null)
+  // Resultado já decidido: os outros mercados seguem, mas a legenda fica sem 1X2 (pode cair no total se houver).
   const decided = { lines: [line(1, 'Resultado Final', [['1', 2, 2], ['X', 3, 2], ['2', 4, 2]], { isConcluded: true }), line(12, 'Ambos marcam', [['Sim', 2, 2], ['Não', 1.7, 2]])] }
   assert.equal(parseOdds(decided, ODDS_GAME, 'A', 'B')?.moneyline, null)
+  assert.equal(parseOdds(decided, ODDS_GAME, 'A', 'B')?.total, null)
 })

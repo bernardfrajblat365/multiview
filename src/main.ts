@@ -68,8 +68,8 @@ import {
   type NormRect,
 } from './match-label'
 import { createScoreTimeline, nextScoreChangeAt, pushScore, visibleScore, type ScoreTimeline } from './score-delay'
-import { LABEL_ODDS_IDLE_MS, LABEL_ODDS_POLL_MS, createOddsTimeline, labelOddsText, loadLabelOddsSetting, nextOddsChangeAt, oddsSpoken, orientOdds, pushOdds, saveLabelOddsSetting, visibleOdds, type OddsTimeline } from './label-odds'
-import type { Moneyline, OddsTrend } from './match-info'
+import { LABEL_ODDS_IDLE_MS, LABEL_ODDS_POLL_MS, createOddsTimeline, labelOddsText, labelOddsTrends, loadLabelOddsSetting, nextOddsChangeAt, oddsSpoken, orientOdds, pickLabelOdds, pushOdds, saveLabelOddsSetting, visibleOdds, type LabelOdds, type OddsTimeline } from './label-odds'
+import type { OddsTrend } from './match-info'
 import { clockElapsedAt, clockView, createClockTimeline, nextClockChangeAt, pushClock, visibleClock, type ClockTimeline, type ClockView } from './match-clock'
 import { isBreakPeriod, planHalftimeSwaps, type HalftimeSwap, type SwapPanelInfo } from './halftime-swap'
 import {
@@ -400,7 +400,7 @@ function scheduleLabelRefresh(now: number) {
   }, Math.max(0, next - now) + 30)
 }
 
-function panelMatch(id: PanelId, now: number): { home: string; away: string; score: MatchScore | null; crests: Crests; clock: ClockView | null; odds: Moneyline | null } | null {
+function panelMatch(id: PanelId, now: number): { home: string; away: string; score: MatchScore | null; crests: Crests; clock: ClockView | null; odds: LabelOdds | null } | null {
   const feed = panelFeeds.get(id)
   const titleLabel = extractMatchLabel(panelTitles.get(id) ?? '')
   const titleTeams = titleLabel ? splitMatchTeams(titleLabel) : null
@@ -424,7 +424,7 @@ function panelMatch(id: PanelId, now: number): { home: string; away: string; sco
   return { ...teams, score, crests, clock, odds }
 }
 
-/** Polls the 1X2 odds of panels with a 365Scores game while the label shows them (the main process caches them for 30 s). */
+/** Polls label odds (1X2, or total when a side locks) for panels with a 365Scores game (the main process caches them for 30 s). */
 function wantsLabelOdds(id: PanelId) {
   return showLabelOdds && showMatchLabels && matchInfoReady.has(id) && Boolean(panelById(id)?.url)
 }
@@ -446,10 +446,12 @@ async function pollPanelOdds(id: PanelId) {
     if (!oddsInFlight.has(id)) return
     if (result.status !== 'error' && result.status !== 'no-game') {
       const moneyline = result.status === 'ok' && result.tab === 'odds' ? result.odds.moneyline : null
+      const total = result.status === 'ok' && result.tab === 'odds' ? result.odds.total : null
+      const picked = pickLabelOdds(moneyline, total)
       const timeline = panelOdds.get(id) ?? createOddsTimeline()
       panelOdds.set(id, timeline)
-      if (pushOdds(timeline, Date.now(), moneyline)) updatePanelLabels()
-      if (moneyline && result.status === 'ok' && result.live) next = LABEL_ODDS_POLL_MS
+      if (pushOdds(timeline, Date.now(), picked)) updatePanelLabels()
+      if (picked && result.status === 'ok' && result.live) next = LABEL_ODDS_POLL_MS
     }
   } catch {
     // Main process busy or the window reloading: try again later.
@@ -673,7 +675,11 @@ function updatePanelLabels() {
     // Rebuild the content only when it changes, so the flash animation is not restarted by every poll.
     // The clock's time isn't part of the key: it ticks in place every second.
     const clockKey = match.clock ? `${match.clock.tag}:${match.clock.paused ? 'p' : 'r'}:${match.clock.time ? 't' : ''}` : ''
-    const oddsKey = odds ? [odds.home, odds.draw, odds.away].map((value) => (value ? `${value.rate}${value.trend ?? ''}` : '')).join('/') : ''
+    const oddsKey = odds
+      ? odds.kind === 'total'
+        ? `total/${odds.line}/${odds.under.rate}${odds.under.trend ?? ''}/${odds.over.rate}${odds.over.trend ?? ''}`
+        : [odds.home, odds.draw, odds.away].map((value) => (value ? `${value.rate}${value.trend ?? ''}` : '')).join('/')
+      : ''
     const contentKey = [placement.mode, placement.layout, match.home, match.away, scoreText, flashing ? `${lit.home ? 'h' : ''}${lit.away ? 'a' : ''}` : '', match.crests.home ?? '', match.crests.away ?? '', clockKey, oddsKey].join('|')
     if (labelElement.dataset.contentKey === contentKey) {
       updateClockBox(labelElement, match.clock)
@@ -693,10 +699,11 @@ function updatePanelLabels() {
       const middle = match.score ? scoreLabel(match.score, rollFrom, lit) : labelSpan('panel__label-vs', 'x')
       if (odds) {
         const text = labelOddsText(odds)
+        const trends = labelOddsTrends(odds)
         chip.append(
-          oddsColumn(labelSpan('panel__label-team', match.home), text.home, odds.home.trend),
-          oddsColumn(middle, text.draw, odds.draw?.trend ?? null),
-          oddsColumn(labelSpan('panel__label-team', match.away), text.away, odds.away.trend),
+          oddsColumn(labelSpan('panel__label-team', match.home), text.home, trends.home),
+          oddsColumn(middle, text.draw, trends.draw),
+          oddsColumn(labelSpan('panel__label-team', match.away), text.away, trends.away),
         )
       } else {
         chip.append(labelSpan('panel__label-team', match.home), middle, labelSpan('panel__label-team', match.away))

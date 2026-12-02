@@ -495,7 +495,10 @@ export type OddValue = { rate: number; trend: OddsTrend }
 /** Resultado final (1X2) com os lados do 365Scores, ou na ordem do feed do painel depois de `reverseMoneyline`; sem empate no basquete. */
 export type Moneyline = { home: OddValue; draw: OddValue | null; away: OddValue }
 
-export type GameOdds = { bookmaker: string; markets: OddsMarket[]; votes: FanVote[]; moneyline: Moneyline | null }
+/** Total de gols/pontos na linha mais equilibrada (`internalOptionValue`, ex. "2,5"); para a legenda quando o 1X2 trava. */
+export type TotalOdds = { line: string; under: OddValue; over: OddValue }
+
+export type GameOdds = { bookmaker: string; markets: OddsMarket[]; votes: FanVote[]; moneyline: Moneyline | null; total: TotalOdds | null }
 
 /** Mercados mostrados, na ordem: resultado (futebol / basquete), chance dupla, ambos marcam, empate anula, total. */
 const ODDS_RESULT = [1, 33]
@@ -566,7 +569,8 @@ export function parseOdds(raw: unknown, gameId: number, home: string, away: stri
     const market = line ? parseMarket(line, homeName, awayName) : null
     if (market) markets.push(market)
   }
-  let total: OddsMarket | null = null
+  let totalMarket: OddsMarket | null = null
+  let totalLine = ''
   let gap = Infinity
   for (const line of lines.filter((item) => ODDS_TOTAL.includes(Number(item.lineTypeId)))) {
     const market = parseMarket(line, homeName, awayName)
@@ -574,17 +578,19 @@ export function parseOdds(raw: unknown, gameId: number, home: string, away: stri
     const distance = Math.abs(market.options[0].rate - market.options[1].rate)
     if (distance < gap) {
       gap = distance
-      total = market
+      totalMarket = market
+      totalLine = text(line.internalOptionValue, 12).replace('.', ',')
     }
   }
-  if (total) markets.push(total)
+  if (totalMarket) markets.push(totalMarket)
   if (markets.length === 0) return null
   const resultLine = ODDS_RESULT.map((id) => lines.find((item) => Number(item.lineTypeId) === id)).find(Boolean)
   const moneyline = resultLine ? moneylineOf(resultLine) : null
+  const total = totalMarket ? totalOddsOf(totalMarket, totalLine) : null
   const bookmakerId = Number(lines.find((line) => Number(line.lineTypeId) === markets[0].lineTypeId)?.bookmakerId)
   const bookmakers = Array.isArray(response.bookmakers) ? response.bookmakers.map(record) : []
   const bookmaker = text(bookmakers.find((item) => item && Number(item.id) === bookmakerId)?.name, 40)
-  return { bookmaker, markets, moneyline }
+  return { bookmaker, markets, moneyline, total }
 }
 
 /** "1" / "X" / "2" de uma linha de resultado (os nomes que a API usa antes de virarem nomes de time). */
@@ -598,6 +604,14 @@ function moneylineOf(line: Record<string, unknown>): Moneyline | null {
   const home = value('1')
   const away = value('2')
   return home && away ? { home, draw: value('X'), away } : null
+}
+
+/** "Menos que" / "Mais que" da linha de total escolhida para a legenda. */
+function totalOddsOf(market: OddsMarket, line: string): TotalOdds | null {
+  const under = market.options.find((option) => /^menos\b/i.test(option.label.trim()))
+  const over = market.options.find((option) => /^mais\b/i.test(option.label.trim()))
+  if (!under || !over || !line) return null
+  return { line, under: { rate: under.rate, trend: under.trend }, over: { rate: over.rate, trend: over.trend } }
 }
 
 /** Troca mandante e visitante (o painel lista o visitante do 365Scores primeiro). */

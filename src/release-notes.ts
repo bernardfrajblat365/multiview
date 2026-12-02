@@ -6,6 +6,13 @@ const STORAGE_KEY = 'quadra:last-seen-version'
 /** Newest first. The popup shows the entry whose `version` matches the installed app. */
 export const RELEASES: readonly Release[] = [
   {
+    version: '1.3.3',
+    label: '1.3.3',
+    notes: [
+      { title: 'Odds na legenda quando o jogo está decidido', body: 'Se uma odd de vitória, empate ou derrota cair abaixo de 1,01, a legenda passa a mostrar o total de gols da linha mais equilibrada na mesma fileira sob os nomes, com um "u" e um "o" pequenos (under/over) e sem as setas de subida e queda.' },
+    ],
+  },
+  {
     version: '1.3.2',
     label: '1.3.2',
     notes: [
